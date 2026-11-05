@@ -14,7 +14,8 @@ Memastikan penanganan perbandingan string nama bersifat case-insensitive dan men
 ## Penggunaan AI
 - Alat yang dipakai: Antigravity
 - Bagian yang dibantu AI: Implementasi overriding `hitungDenda` pada `Aset`, `Ruang`, `Laptop`, `AlatLab` serta overloading `cari` pada `KatalogAset`.
-- Prompt utama: `docs/minggu-04.md kerjakan`
+- Prompt utama: 
+Saya sedang mengerjakan tugas praktikum Java OOP Minggu 04 tentang Polymorphism tolong bantu saya menemukan dan membuat superclass Aset,membuat subclass Ruang, Laptop, dan AlatLab,menerapkan dynamic binding dan method overriding pada hitungDenda(int hariTerlambat) tolong semua kerjakan bantu saya
+Berikan kode lengkap, struktur folder, serta penjelasan sederhana seperti mahasiswa semester 2. Jangan menggunakan implementasi yang terlalu rumit.
 - Yang saya ubah atau tolak dari saran AI, dan alasannya: Menjaga konsistensi struktur kode dan memastikan class `Ruang` dan `AlatLab` tidak abstract agar dapat diinstansiasi.
 - Satu hal yang saya pahami lebih baik sekarang: Perbedaan mendasar antara method overriding (polimorfisme dinamis dengan perilaku berbeda di subclass) dan method overloading (polimorfisme statis dengan nama method sama tetapi tanda tangan parameter berbeda).
-

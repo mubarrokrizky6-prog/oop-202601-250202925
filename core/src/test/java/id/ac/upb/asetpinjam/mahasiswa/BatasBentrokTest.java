@@ -1,23 +1,36 @@
 package id.ac.upb.asetpinjam.mahasiswa;
 
-import org.junit.jupiter.api.Disabled;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import id.ac.upb.asetpinjam.config.Varian;
+import id.ac.upb.asetpinjam.jadwal.JadwalPeminjaman;
+import id.ac.upb.asetpinjam.model.Peminjam;
+import id.ac.upb.asetpinjam.model.Peminjaman;
+import id.ac.upb.asetpinjam.model.Ruang;
+import java.time.LocalDateTime;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
- * FOLDER INI MILIK ANDA. Tulis tes Anda sendiri di sini (minggu 7 dan seterusnya).
- *
- * <p>Tes dosen sengaja tidak menentukan: apakah peminjaman 09:00-11:00 dan 11:00-13:00 pada aset yang sama
- * bentrok? Putuskan, catat alasannya di docs/asumsi.md, lalu tuliskan tesnya di sini.
- * Hapus @Disabled setelah Anda mengisinya.
- *
- * <p>Syarat minggu 10: folder ini memuat minimal 8 tes (tidak termasuk contoh bawaan ini).
+ * Keputusan A-01 di docs/asumsi.md: peminjaman 09:00-11:00 dan 11:00-13:00
+ * pada aset yang sama dianggap TIDAK bentrok.
  */
+@Tag("week7")
 class BatasBentrokTest {
 
     @Test
-    @Disabled("Isi dengan keputusan Anda tentang batas waktu bentrok")
     void selesaiSamaDenganMulai() {
-        // TODO: buat dua peminjaman pada aset yang sama, satu selesai tepat saat yang lain mulai,
-        // lalu nyatakan hasil yang Anda putuskan dengan assertThat(...).
+        JadwalPeminjaman jadwal = new JadwalPeminjaman(Varian.aktif().kuotaLaptop);
+        Ruang ruang = new Ruang("R-01", "Ruang Rapat", 20);
+        Peminjam p1 = new Peminjam("P1", "Budi");
+        Peminjam p2 = new Peminjam("P2", "Ani");
+
+        Peminjaman pertama = new Peminjaman(
+                "J-1", p1, ruang, LocalDateTime.of(2026, 3, 2, 9, 0), LocalDateTime.of(2026, 3, 2, 11, 0));
+        Peminjaman kedua = new Peminjaman(
+                "J-2", p2, ruang, LocalDateTime.of(2026, 3, 2, 11, 0), LocalDateTime.of(2026, 3, 2, 13, 0));
+
+        jadwal.tambah(pertama);
+        assertThat(jadwal.bentrok(kedua)).isFalse();
     }
 }

@@ -12,18 +12,18 @@ import id.ac.upb.asetpinjam.model.Aset;
 public class DendaProgresif implements AturanDenda {
 
     private static final int HARI_DENDA_FLAT = 7;
-    
+
     @Override
     public long hitung(Aset aset, int hariTerlambat) {
-        long dendalfat = aset.hitungDenda(hariTerlambat);
+        long dendaFlat = aset.hitungDenda(hariTerlambat);
         if (hariTerlambat <= HARI_DENDA_FLAT) {
-            return dendalfat;
+            return dendaFlat;
         }
 
         // Hari ke-8 dan seterusnya dikenai tarif harian tambahan,
         // sehingga totalnya selalu di atas denda flat dan terus naik.
-        long tarifHarian = aset.hitungDenda(hariTerlambat - HARI_DENDA_FLAT);
+        long tarifHarian = aset.hitungDenda(1);
         long hariTambahan = hariTerlambat - HARI_DENDA_FLAT;
-        return dendalfat + (hariTambahan * tarifHarian);
+        return dendaFlat + (hariTambahan * tarifHarian);
     }
 }

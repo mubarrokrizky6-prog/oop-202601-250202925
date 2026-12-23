@@ -25,6 +25,41 @@ Salin setiap pertanyaan ambigu (nomor 1 sampai 7) ke sini dan jawab.
 - Dampak ke kode: `JadwalPeminjaman.bentrok` menggunakan kondisi `baru.getMulai().isBefore(ada.getSelesai()) && baru.getSelesai().isAfter(ada.getMulai())`.
 - Tes yang membuktikan: `BatasBentrokTest.selesaiSamaDenganMulai`
 
+## A-02: pembulatan keterlambatan pada hitungDenda
+- Pertanyaan: Bagaimana denda dihitung bila terlambat 1 menit atau 25 jam? (Sistem hanya mengenal hari bulat pada `hitungDenda`.)
+- Keputusan: Pembulatan ke bawah per 24 jam penuh (1 menit -> 0 hari denda; 25 jam -> 1 hari denda).
+- Alasan: Keterlambatan kurang dari 1 hari penuh dianggap masih dalam batas toleransi harian karena metode `hitungDenda(int hariTerlambat)` hanya menerima hari bulat non-negatif.
+- Dampak ke kode: `Aset.hitungDenda(int)` dan `LayananDenda.hitung(Aset, int)` menerima `0` hari dengan hasil `0` dan kelipatan hari bulat `>= 1` secara linear.
+- Tes yang membuktikan: `AturanMahasiswaTest.keterlambatanKurangDariSehariNolDendaDan25JamSatuHari`
+
+## A-03: pinjam aset yang sama dua kali di hari yang sama
+- Pertanyaan: Bolehkah satu peminjam meminjam aset yang sama dua kali pada hari yang sama?
+- Keputusan: Boleh, selama rentang waktunya tidak bentrok dan kuota laptop belum terlampaui.
+- Alasan: Jika peminjam membutuhkan ruang atau alat pada sesi pagi dan sesi sore yang terpisah, penolakan otomatis akan menyulitkan pengguna padahal slot waktu di antaranya bebas.
+- Dampak ke kode: `JadwalPeminjaman.bentrok` dan `JadwalPeminjaman.ajukan` hanya memeriksa aset yang sama + tumpang tindih waktu (bukan menolak hari yang sama).
+- Tes yang membuktikan: `AturanMahasiswaTest.peminjamSamaBolehPinjamAsetSamaDuaKaliAsalTidakBentrok`
+
+## A-04: kondisi aset memburuk saat pengembalian tanpa saksi
+- Pertanyaan: Siapa menanggung biaya bila kondisi aset saat kembali lebih buruk dan tidak ada saksi?
+- Keputusan: Peminjam aktif terakhir tercatat sebagai penanggung jawab, dan aset dengan kondisi `RUSAK_BERAT` otomatis dilarang dipinjam kembali.
+- Alasan: Di sistem peminjaman tanpa saksi, akuntabilitas dicatat dari kondisi sebelum serah terima (`BAIK`/`RUSAK_RINGAN`) dibanding kondisi saat kembali; mencegah peminjaman ulang saat `RUSAK_BERAT` menjaga keamanan peminjam berikutnya.
+- Dampak ke kode: `Aset.setKondisi(Kondisi)` dan `Aset.bisaDipinjam()` mengembalikan `false` jika kondisi `RUSAK_BERAT`.
+- Tes yang membuktikan: `AturanMahasiswaTest.asetRusakBeratTidakBisaDipinjamMeskiTersedia`
+
+## A-05: pengajuan disetujui tetapi aset rusak sebelum serah terima
+- Pertanyaan: Apa yang terjadi pada pengajuan yang sudah disetujui bila aset dinyatakan rusak sebelum serah terima?
+- Keputusan: Aset ditandai `StatusAset.RUSAK` (sehingga `bisaDipinjam()` menjadi `false`) dan peminjaman yang sudah `DISETUJUI` dibatalkan (`ubahStatus(StatusPeminjaman.DIBATALKAN)`).
+- Alasan: Aset rusak tidak layak diserahterimakan, dan pembatalan pengajuan membebaskan kuota laptop peminjam serta slot jadwalnya.
+- Dampak ke kode: `Aset.bisaDipinjam()` memeriksa `status == StatusAset.TERSEDIA`, dan `Peminjaman.ubahStatus` mengizinkan transisi `DISETUJUI -> DIBATALKAN`.
+- Tes yang membuktikan: `AturanMahasiswaTest.asetRusakSebelumSerahTerimaMembatalkanPengajuanDisetujui`
+
+## A-06: pembatalan mendadak dan pembatalan status DIAJUKAN
+- Pertanyaan: Apakah pembatalan mendadak (kurang dari 1 jam sebelum mulai) dikenai sanksi? Bolehkah DIAJUKAN langsung DIBATALKAN?
+- Keputusan: Pembatalan mendadak tidak dikenai sanksi denda di model inti, dan `DIAJUKAN` tidak boleh langsung `DIBATALKAN` (hanya boleh ke `DISETUJUI` atau `DITOLAK`).
+- Alasan: Menjaga konsistensi dengan diagram transisi pasti pada `docs/aturan-bisnis.md` sehingga `Peminjaman.ubahStatus` selalu melempar `StatusTidakSahException` untuk transisi `DIAJUKAN -> DIBATALKAN`.
+- Dampak ke kode: `Peminjaman.TRANSISI_SAH` membatasi `DIAJUKAN` hanya ke `{DISETUJUI, DITOLAK}`.
+- Tes yang membuktikan: `AturanMahasiswaTest.diajukanTidakBisaLangsungDibatalkan`
+
 ## A-07: status DIAJUKAN dalam kuota dan DITOLAK/DIBATALKAN dalam jadwal
 - Pertanyaan: Apakah peminjaman berstatus DITOLAK atau DIBATALKAN masih menempati jadwal? Apakah DIAJUKAN dihitung dalam kuota?
 - Keputusan: `DITOLAK` dan `DIBATALKAN` tidak menempati jadwal; `DIAJUKAN` tidak dihitung dalam kuota laptop.
@@ -34,4 +69,9 @@ Salin setiap pertanyaan ambigu (nomor 1 sampai 7) ke sini dan jawab.
 
 ## Asumsi lain
 
-Tambahkan di sini keputusan lain yang Anda ambil: rumus denda progresif, perubahan skema database, format error API, dan seterusnya.
+## A-08: rumus DendaProgresif setelah hari ke-7
+- Pertanyaan: Bagaimana tarif denda progresif meningkat saat keterlambatan melewati masa toleransi awal?
+- Keputusan: Untuk hari ke-1 sampai ke-7 sama dengan `DendaFlat`; mulai hari ke-8 dan seterusnya ditambah biaya tambahan `1 * aset.hitungDenda(1)` untuk setiap hari setelah hari ke-7 (`dendaFlat + (hari - 7) * aset.hitungDenda(1)`).
+- Alasan: Memberikan efek jera secara bertahap dan konsisten untuk keterlambatan lebih dari seminggu tanpa lonjakan ekstrem pada minggu pertama.
+- Dampak ke kode: `DendaProgresif.hitung(Aset, int)` menggunakan konstanta `HARI_DENDA_FLAT = 7` dan `tarifHarian = aset.hitungDenda(1)`.
+- Tes yang membuktikan: `AturanMahasiswaTest.dendaProgresifDanStrategiDendaBisaDitukar`

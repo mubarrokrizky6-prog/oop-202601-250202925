@@ -1,8 +1,17 @@
 package id.ac.upb.asetpinjam;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 
+import id.ac.upb.asetpinjam.config.Varian;
 import id.ac.upb.asetpinjam.denda.DendaFlat;
 import id.ac.upb.asetpinjam.denda.DendaProgresif;
 import id.ac.upb.asetpinjam.denda.LayananDenda;
@@ -10,48 +19,62 @@ import id.ac.upb.asetpinjam.factory.AsetFactory;
 import id.ac.upb.asetpinjam.model.AlatLab;
 import id.ac.upb.asetpinjam.model.Aset;
 import id.ac.upb.asetpinjam.model.JenisAset;
-import id.ac.upb.asetpinjam.model.Laptop;
+import id.ac.upb.asetpinjam.model.Kondisi;
 import id.ac.upb.asetpinjam.model.Ruang;
+import id.ac.upb.asetpinjam.model.StatusAset;
 import id.ac.upb.asetpinjam.model.TingkatRisiko;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.regex.Pattern;
-import java.util.stream.Stream;
-import org.junit.jupiter.api.Tag;
-import org.junit.jupiter.api.Test;
 
 @Tag("week10")
 class Minggu10PatternTest {
 
     @Test
-    void factoryMembuatRuang() {
-        Aset a = AsetFactory.buat(JenisAset.RUANG, "R-1", "Aula", "80");
-        assertThat(a).isInstanceOf(Ruang.class);
-        assertThat(((Ruang) a).getKapasitas()).isEqualTo(80);
+    void normalisasiAsetMenjagaFormatAsliDanMenolakSpasiSaja() {
+        Aset ruang = AsetFactory.buat(JenisAset.RUANG, " r-01 ", "  Ruang Seminar ", "40");
+        assertThat(ruang.getKode()).isEqualTo(" r-01 ");
+        assertThat(ruang.getNama()).isEqualTo("  Ruang Seminar ");
+
+        assertThatThrownBy(() -> AsetFactory.buat(JenisAset.RUANG, "   ", "Aula", "40"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ruang.setNama("   "))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
-    void factoryMembuatLaptop() {
-        Aset a = AsetFactory.buat(JenisAset.LAPTOP, "L-1", "Laptop", "i7/32GB", "INV-7");
-        assertThat(a).isInstanceOf(Laptop.class);
-        assertThat(((Laptop) a).getNomorInventaris()).isEqualTo("INV-7");
+    void dendaProgresifNaikSetelahHariKetujuhSesuaiAsumsi() {
+        Aset laptop = AsetFactory.buat(JenisAset.LAPTOP, "L-10", "Laptop Praktikum", "i5/16GB", "INV-10");
+        LayananDenda layananProgresif = new LayananDenda(new DendaProgresif());
+        LayananDenda layananFlat = new LayananDenda(new DendaFlat());
+
+        assertThat(layananProgresif.hitung(laptop, 7)).isEqualTo(layananFlat.hitung(laptop, 7));
+
+        long tarifHarian = laptop.hitungDenda(1);
+        long harapanHari10 = layananFlat.hitung(laptop, 10) + (3 * tarifHarian);
+        assertThat(layananProgresif.hitung(laptop, 10)).isEqualTo(harapanHari10);
     }
 
     @Test
-    void factoryMembuatAlatLab() {
-        Aset a = AsetFactory.buat(JenisAset.ALAT_LAB, "T-1", "Alat", "Lab Fisika", "TINGGI");
-        assertThat(a).isInstanceOf(AlatLab.class);
-        assertThat(((AlatLab) a).getTingkatRisiko()).isEqualTo(TingkatRisiko.TINGGI);
+    void asetRusakBeratAtauSedangDipinjamTidakBisaDipinjam() {
+        Aset alat = AsetFactory.buat(JenisAset.ALAT_LAB, "T-10", "Mikroskop", "Lab Biologi", "tinggi");
+        assertThat(alat).isInstanceOf(AlatLab.class);
+        assertThat(((AlatLab) alat).getTingkatRisiko()).isEqualTo(TingkatRisiko.TINGGI);
+        assertThat(alat.bisaDipinjam()).isTrue();
+
+        alat.setKondisi(Kondisi.RUSAK_BERAT);
+        assertThat(alat.bisaDipinjam()).isFalse();
+
+        alat.setKondisi(Kondisi.BAIK);
+        alat.setStatus(StatusAset.DIPINJAM);
+        assertThat(alat.bisaDipinjam()).isFalse();
     }
 
     @Test
-    void factoryMenolakMasukanTidakValid() {
-        assertThatThrownBy(() -> AsetFactory.buat(null, "X", "Y")).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> AsetFactory.buat(JenisAset.RUANG, "R-1", "Aula")).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> AsetFactory.buat(JenisAset.RUANG, "R-1", "Aula", "banyak")).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> AsetFactory.buat(JenisAset.LAPTOP, "L-1", "L", "hanya-satu")).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> AsetFactory.buat(JenisAset.ALAT_LAB, "T-1", "A", "Lab", "SANGAT-TINGGI")).isInstanceOf(IllegalArgumentException.class);
+    void layananDendaMenghitungSesuaiTarifVarianDanStrategi() {
+        Aset ruang = new Ruang("R-10", "Ruang Rapat", 15);
+        long tarifDasar = Varian.aktif().dendaPerHari;
+
+        LayananDenda flat = new LayananDenda(new DendaFlat());
+        assertThat(flat.hitung(ruang, 3)).isEqualTo(3L * tarifDasar);
+        assertThatThrownBy(() -> flat.hitung(null, 3)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

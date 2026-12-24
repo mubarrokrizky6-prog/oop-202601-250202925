@@ -75,3 +75,10 @@ Salin setiap pertanyaan ambigu (nomor 1 sampai 7) ke sini dan jawab.
 - Alasan: Memberikan efek jera secara bertahap dan konsisten untuk keterlambatan lebih dari seminggu tanpa lonjakan ekstrem pada minggu pertama.
 - Dampak ke kode: `DendaProgresif.hitung(Aset, int)` menggunakan konstanta `HARI_DENDA_FLAT = 7` dan `tarifHarian = aset.hitungDenda(1)`.
 - Tes yang membuktikan: `AturanMahasiswaTest.dendaProgresifDanStrategiDendaBisaDitukar`
+
+## A-09: pemetaan hierarki aset ke satu tabel database
+- Pertanyaan: Bagaimana cara memetakan hierarki `Aset` (`Ruang`, `Laptop`, `AlatLab`) ke tabel PostgreSQL dan memuat `Peminjam` pada `JdbcPeminjamanDAO`?
+- Keputusan: Tetap memakai skema bawaan *Single Table Inheritance* pada satu tabel `aset` dengan kolom diskriminator `jenis` dan kolom khusus subclass yang bernilai `NULL` bila tidak relevan, serta memakai `JOIN` ke tabel `peminjam` di `JdbcPeminjamanDAO.cariById`.
+- Alasan: Skema `sql/schema.sql` sudah menyediakan struktur tabel tunggal yang rapi sehingga tidak perlu menambah tabel terpisah per subclass dan query CRUD tetap sederhana dengan `PreparedStatement`. Memakai `JOIN peminjam` menghindari query tambahan terpisah untuk mengambil nama peminjam.
+- Dampak ke kode: `JdbcAsetDAO` (`isiAtributJenis` dengan `setNull(Types.INTEGER/VARCHAR)` dan `petakanAset` memakai `AsetFactory.buat` + `setStatus`/`setKondisi`) serta `JdbcPeminjamanDAO.cariById` (`JOIN peminjam`, `asetDao.cariByKode`, dan `setStatusDariPenyimpanan`).
+- Tes yang membuktikan: `Minggu11DaoTest` (`simpanLaluCariRuang`, `simpanLaluCariLaptop`, `peminjamanDisimpanDanDibacaKembali`)

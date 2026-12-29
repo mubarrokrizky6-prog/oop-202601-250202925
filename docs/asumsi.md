@@ -89,3 +89,10 @@ Salin setiap pertanyaan ambigu (nomor 1 sampai 7) ke sini dan jawab.
 - Alasan: Jika `String.valueOf(null)` dipanggil langsung pada `Integer kapasitas`, hasilnya menjadi string `"null"` yang kurang bermakna sebelum parsing; pengecekan `kapasitas == null` menghasilkan pesan yang jelas serta mencegah `NullPointerException` tanpa menduplikasi logika konstruksi objek di service.
 - Dampak ke kode: `AsetService.buat` dan `AsetService.petakanAtribut`.
 - Tes yang membuktikan: `Minggu12AsetApiTest` (`membuatAsetMengembalikan201DanIsiAset`) serta `AturanMahasiswaTest.asetFactoryMenolakAtributSalahJumlahAtauTidakValid`.
+
+## A-11: validasi Jakarta untuk atribut kondisional pada AsetRequest
+- Pertanyaan: Anotasi validasi Jakarta mana yang dipakai untuk atribut `AsetRequest` yang bergantung pada `jenis` (`kapasitas`, `spesifikasi`, `nomorInventaris`, `laboratorium`, `tingkatRisiko`)?
+- Keputusan: Anotasi Jakarta (`@NotNull`, `@NotBlank`) hanya dipasang pada field wajib umum (`jenis`, `kode`, `nama`). Field kondisional per jenis dibiarkan tanpa `@NotNull`/`@NotBlank`/`@Positive` di record `AsetRequest`, sehingga pemeriksaannya tetap dilakukan berdasarkan `jenis` di `AsetService.petakanAtribut` dan `AsetFactory.buat` (yang melempar `IllegalArgumentException` lalu dipetakan ke HTTP `400` dengan `pesan`).
+- Alasan: Jika anotasi `@NotNull` atau `@NotBlank` dipasang langsung pada `spesifikasi` atau `kapasitas` di `AsetRequest`, maka pengajuan `RUANG` akan ditolak Bean Validation karena `spesifikasi` bernilai `null`. Memisahkan validasi field umum (`MethodArgumentNotValidException` -> `kesalahan` per field) dan validasi aturan domain/per-jenis (`IllegalArgumentException` -> `pesan`) selaras dengan panduan Minggu 13.
+- Dampak ke kode: `AsetRequest`, `AsetController.buat` (`@Valid`), dan `GlobalExceptionHandler`.
+- Tes yang membuktikan: `Minggu13LanjutanApiTest` (`kodeKosongDitolakDenganPesanPerField`, `jenisKosongDitolakDenganPesanPerField`, `aturanDomainYangDilanggarMenjadi400`).

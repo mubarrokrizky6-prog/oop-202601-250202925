@@ -1,5 +1,6 @@
 package id.ac.upb.asetpinjam.api.aset;
 
+import id.ac.upb.asetpinjam.api.umum.Halaman;
 import id.ac.upb.asetpinjam.factory.AsetFactory;
 import id.ac.upb.asetpinjam.model.Aset;
 import id.ac.upb.asetpinjam.model.JenisAset;
@@ -51,6 +52,10 @@ public class AsetService {
         return repository.semua().stream()
                 .map(AsetResponse::dari)
                 .toList();
+    }
+
+    public Halaman<AsetResponse> semuaHalaman(int halaman, int ukuran) {
+        return Halaman.dari(repository.semua(), halaman, ukuran).petakan(AsetResponse::dari);
     }
 
     /** Tidak ketemu melempar AsetTidakDitemukanException. */

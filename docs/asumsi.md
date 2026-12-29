@@ -82,3 +82,10 @@ Salin setiap pertanyaan ambigu (nomor 1 sampai 7) ke sini dan jawab.
 - Alasan: Skema `sql/schema.sql` sudah menyediakan struktur tabel tunggal yang rapi sehingga tidak perlu menambah tabel terpisah per subclass dan query CRUD tetap sederhana dengan `PreparedStatement`. Memakai `JOIN peminjam` menghindari query tambahan terpisah untuk mengambil nama peminjam.
 - Dampak ke kode: `JdbcAsetDAO` (`isiAtributJenis` dengan `setNull(Types.INTEGER/VARCHAR)` dan `petakanAset` memakai `AsetFactory.buat` + `setStatus`/`setKondisi`) serta `JdbcPeminjamanDAO.cariById` (`JOIN peminjam`, `asetDao.cariByKode`, dan `setStatusDariPenyimpanan`).
 - Tes yang membuktikan: `Minggu11DaoTest` (`simpanLaluCariRuang`, `simpanLaluCariLaptop`, `peminjamanDisimpanDanDibacaKembali`)
+
+## A-10: pemetaan AsetRequest ke atribut AsetFactory
+- Pertanyaan: Bagaimana memetakan komponen `AsetRequest` yang bertipe campuran (`Integer` dan `String` opsional per jenis) ke varargs `String... atribut` milik `AsetFactory.buat` ketika sebagian field bernilai `null`?
+- Keputusan: Memetakan melalui helper `petakanAtribut(AsetRequest)` berdasarkan `permintaan.jenis()`: untuk `RUANG` memvalidasi `kapasitas != null` terlebih dahulu sebelum dikonversi dengan `String.valueOf(...)`, sedangkan untuk `LAPTOP` dan `ALAT_LAB` meneruskan pasangan field masing-masing (`[spesifikasi, nomorInventaris]` dan `[laboratorium, tingkatRisiko]`) agar divalidasi seragam oleh `AsetFactory.buat` menjadi `IllegalArgumentException`.
+- Alasan: Jika `String.valueOf(null)` dipanggil langsung pada `Integer kapasitas`, hasilnya menjadi string `"null"` yang kurang bermakna sebelum parsing; pengecekan `kapasitas == null` menghasilkan pesan yang jelas serta mencegah `NullPointerException` tanpa menduplikasi logika konstruksi objek di service.
+- Dampak ke kode: `AsetService.buat` dan `AsetService.petakanAtribut`.
+- Tes yang membuktikan: `Minggu12AsetApiTest` (`membuatAsetMengembalikan201DanIsiAset`) serta `AturanMahasiswaTest.asetFactoryMenolakAtributSalahJumlahAtauTidakValid`.

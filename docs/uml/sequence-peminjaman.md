@@ -1,64 +1,82 @@
-# Aturan Bisnis Aset-Pinjam
+# Sequence Diagram — Pengajuan & Siklus Hidup Peminjaman (Minggu 14)
 
-Dokumen ini membagi aturan menjadi **aturan pasti** (dosen sudah memutuskan, dipakai tes) dan **aturan ambigu** (Anda yang memutuskan).
+Diagram ini menggambarkan alur end-to-end pengajuan peminjaman melalui lapisan `controller -> service -> repository/DAO -> PostgreSQL`, termasuk percabangan `alt` untuk skenario sukses, batas durasi ruang terlampaui, dan jadwal bentrok/kuota habis.
 
-## Aktor
+```mermaid
+sequenceDiagram
+    actor Peminjam
+    participant C as PeminjamanController
+    participant S as PeminjamanService
+    participant AR as AsetRepository (Jdbc)
+    participant PR as PeminjamanRepository (Jdbc)
+    participant J as JadwalPeminjaman
+    participant DB as PostgreSQL 16
 
-| Aktor | Peran |
-|---|---|
-| Peminjam | Mahasiswa atau dosen. Mengajukan, membatalkan, dan mengembalikan peminjaman. |
-| Petugas | Memeriksa serah terima dan pengembalian, mencatat kondisi aset. |
-| Admin | Mengelola aset, aturan, dan laporan. |
+    Peminjam->>C: POST /api/peminjaman (AjukanPeminjamanRequest)
+    C->>S: ajukan(permintaan)
+    S->>AR: cariByKode(asetKode)
+    AR->>DB: SELECT * FROM aset WHERE kode = ?
+    DB-->>AR: data aset
+    AR-->>S: Optional<Aset>
 
-## Jenis aset
+    S->>PR: cariPeminjamById(peminjamId)
+    PR->>DB: SELECT id, nama FROM peminjam WHERE id = ?
+    DB-->>PR: data peminjam
+    PR-->>S: Optional<Peminjam>
 
-| Jenis | Atribut khas | Multiplier denda |
-|---|---|---|
-| Ruang | kapasitas (> 0) | 1x |
-| Laptop | spesifikasi, nomor inventaris | 2x |
-| Alat Lab | laboratorium, tingkat risiko | 4x |
-
-Atribut dasar semua aset: kode (tetap), nama, status (TERSEDIA, DIPINJAM, RUSAK), kondisi (BAIK, RUSAK_RINGAN, RUSAK_BERAT).
-
-## Aturan pasti
-
-1. Denda keterlambatan aset = `jumlah hari terlambat x multiplier jenis x tarif dasar varian Anda` (lihat [varian.md](varian.md)). Hari negatif ditolak.
-2. Aset boleh dipinjam hanya jika statusnya TERSEDIA dan kondisinya bukan RUSAK_BERAT.
-3. Waktu selesai peminjaman harus setelah waktu mulai.
-4. Dua peminjaman pada **aset yang sama** dengan rentang waktu yang jelas tumpang tindih adalah bentrok. Aset berbeda tidak pernah bentrok.
-5. Kuota laptop: satu peminjam tidak boleh memegang lebih dari `kuotaLaptop` (varian Anda) laptop yang aktif (status DISETUJUI atau DIPINJAM) sekaligus. Kuota hanya berlaku untuk laptop.
-6. Perpindahan status peminjaman yang sah:
-
+    S->>S: validasi bisaDipinjam() & batasDurasiJam (RUANG)
+    alt Durasi ruang > batasDurasiJam
+        S-->>C: throw IllegalArgumentException
+        C-->>Peminjam: 400 Bad Request (KesalahanApi)
+    else Durasi valid
+        S->>PR: semua()
+        PR->>DB: SELECT ... FROM peminjaman JOIN peminjam
+        DB-->>PR: daftar peminjaman aktif
+        PR-->>S: List<Peminjaman>
+        S->>J: muat ke JadwalPeminjaman(kuotaLaptop)
+        S->>J: ajukan(baru)
+        alt Jadwal bentrok atau kuota laptop habis
+            J-->>S: throw PeminjamanBentrokException / KuotaHabisException
+            S-->>C: dipetakan GlobalExceptionHandler
+            C-->>Peminjam: 409 Conflict (KesalahanApi)
+        else Tidak bentrok dan kuota aman
+            J-->>S: valid
+            S->>PR: simpan(baru)
+            PR->>DB: INSERT INTO peminjaman (...)
+            DB-->>PR: OK
+            S-->>C: PeminjamanResponse (status: DIAJUKAN)
+            C-->>Peminjam: 201 Created
+        end
+    end
 ```
-DIAJUKAN  -> DISETUJUI, DITOLAK
-DISETUJUI -> DIPINJAM, DIBATALKAN
-DIPINJAM  -> DIKEMBALIKAN, TERLAMBAT
-TERLAMBAT -> DIKEMBALIKAN
-DITOLAK, DIBATALKAN, DIKEMBALIKAN -> (akhir, tidak bisa berpindah lagi)
+
+## Ringkasan Transisi Setelah Pengajuan
+
+```mermaid
+sequenceDiagram
+    actor Petugas
+    participant C as PeminjamanController
+    participant S as PeminjamanService
+    participant D as LayananDenda (Strategy)
+    participant DB as PostgreSQL 16
+
+    Petugas->>C: POST /api/peminjaman/{id}/setujui (peranPenyetuju)
+    C->>S: setujui(id, req)
+    S->>S: validasiPeranPenyetuju(jenisAset, peran) & cek ulang kuota laptop
+    S->>DB: UPDATE peminjaman SET status = 'DISETUJUI'
+    C-->>Petugas: 200 OK (DISETUJUI)
+
+    Petugas->>C: POST /api/peminjaman/{id}/pinjam
+    C->>S: pinjam(id)
+    S->>DB: UPDATE peminjaman SET status = 'DIPINJAM'
+    S->>DB: UPDATE aset SET status = 'DIPINJAM'
+    C-->>Petugas: 200 OK (DIPINJAM)
+
+    Petugas->>C: POST /api/peminjaman/{id}/kembalikan (kondisiKembali, waktuKembali, skemaDenda)
+    C->>S: kembalikan(id, req)
+    S->>D: hitung(aset, hariTerlambat) [DendaFlat / DendaProgresif]
+    D-->>S: total denda
+    S->>DB: UPDATE aset SET kondisi = ?, status = ?
+    S->>DB: UPDATE peminjaman SET status = 'DIKEMBALIKAN', waktu_kembali, denda, ...
+    C-->>Petugas: 200 OK (DIKEMBALIKAN + rincian denda)
 ```
-
-Perpindahan di luar daftar ini melempar `StatusTidakSahException`.
-
-## Aturan ambigu (keputusan Anda)
-
-Putuskan, tulis alasannya di [asumsi.md](asumsi.md), dan **tuliskan tes Anda sendiri** di `core/src/test/java/id/ac/upb/asetpinjam/mahasiswa/`.
-
-1. Apa definisi bentrok di batas waktu? Peminjaman 09:00-11:00 dan 11:00-13:00 pada aset yang sama: bentrok atau tidak?
-2. Bagaimana denda dihitung bila terlambat 1 menit atau 25 jam? (Sistem hanya mengenal hari bulat pada `hitungDenda`.)
-3. Bolehkah satu peminjam meminjam aset yang sama dua kali pada hari yang sama?
-4. Siapa menanggung biaya bila kondisi aset saat kembali lebih buruk dan tidak ada saksi?
-5. Apa yang terjadi pada pengajuan yang sudah disetujui bila aset dinyatakan rusak sebelum serah terima?
-6. Apakah pembatalan mendadak (kurang dari 1 jam sebelum mulai) dikenai sanksi? Bolehkah DIAJUKAN langsung DIBATALKAN?
-7. Apakah peminjaman berstatus DITOLAK atau DIBATALKAN masih menempati jadwal? Apakah DIAJUKAN dihitung dalam kuota?
-
-## Fitur lengkap (FR)
-
-| Kode | Kebutuhan |
-|---|---|
-| FR-1 | Kelola aset: tambah, ubah, hapus, cari |
-| FR-2 | Ajukan peminjaman |
-| FR-3 | Validasi pengajuan: bentrok, kuota, batas durasi |
-| FR-4 | Persetujuan sesuai jenis aset |
-| FR-5 | Serah terima dan pengembalian |
-| FR-6 | Hitung denda dengan aturan yang bisa diganti (Strategy) |
-| FR-7 | Laporan per periode dan per jenis |

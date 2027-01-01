@@ -96,3 +96,35 @@ Salin setiap pertanyaan ambigu (nomor 1 sampai 7) ke sini dan jawab.
 - Alasan: Jika anotasi `@NotNull` atau `@NotBlank` dipasang langsung pada `spesifikasi` atau `kapasitas` di `AsetRequest`, maka pengajuan `RUANG` akan ditolak Bean Validation karena `spesifikasi` bernilai `null`. Memisahkan validasi field umum (`MethodArgumentNotValidException` -> `kesalahan` per field) dan validasi aturan domain/per-jenis (`IllegalArgumentException` -> `pesan`) selaras dengan panduan Minggu 13.
 - Dampak ke kode: `AsetRequest`, `AsetController.buat` (`@Valid`), dan `GlobalExceptionHandler`.
 - Tes yang membuktikan: `Minggu13LanjutanApiTest` (`kodeKosongDitolakDenganPesanPerField`, `jenisKosongDitolakDenganPesanPerField`, `aturanDomainYangDilanggarMenjadi400`).
+
+## A-12: profil Spring `jdbc` dan `@Primary` untuk repository JDBC
+- Pertanyaan: Bagaimana menyambungkan `JdbcAsetRepository` dan `JdbcPeminjamanRepository` ke PostgreSQL tanpa menimbulkan `NoUniqueBeanDefinitionException` dan tanpa merusak tes Minggu 12–13 yang memakai `@SpringBootTest` tanpa database?
+- Keputusan: Memasang anotasi `@Profile("jdbc")` dan `@Primary` pada `JdbcAsetRepository` serta `JdbcPeminjamanRepository`, sedangkan `InMemoryAsetRepository` dan `InMemoryPeminjamanRepository` tetap aktif pada profil default.
+- Alasan: Saat tes Minggu 12–13 (dan tes API profil default) berjalan, penyimpanan memori aktif sehingga setiap tes tetap cepat dan terisolasi. Saat aplikasi berjalan melalui `docker compose up` (`SPRING_PROFILES_ACTIVE=jdbc`), implementasi JDBC otomatis aktif dan diprioritaskan di atas implementasi memori tanpa mengubah kelas `InMemoryAsetRepository` yang disediakan dosen.
+- Dampak ke kode: `JdbcAsetRepository`, `JdbcPeminjamanRepository`, `docker-compose.yml`, serta antarmuka tambahan `AsetPerbarui` agar `AsetService.simpanPerubahan` tetap mengikuti prinsip DIP tanpa mengubah `AsetRepository`.
+- Tes yang membuktikan: `Minggu14PeminjamanApiTest` (profil default) dan pengujian `JdbcAsetRepository` / `JdbcPeminjamanRepository`.
+
+## A-13: kolom tambahan pengembalian pada tabel `peminjaman`
+- Pertanyaan: Bagaimana menyimpan informasi pengembalian aset (waktu kembali, hari terlambat, denda, kondisi saat kembali, dan skema denda) agar tidak hilang saat container `api` di-restart?
+- Keputusan: Menambahkan kolom opsional/bernilai default (`waktu_kembali TIMESTAMP`, `hari_terlambat INTEGER NOT NULL DEFAULT 0`, `denda BIGINT NOT NULL DEFAULT 0`, `kondisi_kembali VARCHAR(20)`, `skema_denda VARCHAR(20)`) pada tabel `peminjaman` di `sql/schema.sql`, serta menambah metode `semua()`, `perAset(String)`, `cariPeminjamById(String)`, `simpanPengembalian(...)`, dan `cariDetailPengembalian(String)` di `JdbcPeminjamanDAO` tanpa mengubah interface `PeminjamanDAO` bawaan dosen.
+- Alasan: Seluruh query SQL tetap terisolasi di kelas DAO, kompatibilitas penuh dengan `Minggu11DaoTest` terjaga (karena query `INSERT`/`SELECT` lama tetap sama), dan riwayat pengembalian serta total denda pada laporan periode (FR-7) tersimpan permanen di PostgreSQL.
+- Dampak ke kode: `sql/schema.sql`, `JdbcPeminjamanDAO` (`DetailPengembalian`, `semua`, `perAset`, `cariPeminjamById`, `simpanPengembalian`, `cariDetailPengembalian`), `PeminjamanRepository`, dan `JdbcPeminjamanRepository`.
+- Tes yang membuktikan: `Minggu14PeminjamanApiTest.siklusPeminjamanLengkapDanDendaProgresif`.
+
+## A-14: batas durasi ruang dan peran persetujuan per jenis aset (FR-3 & FR-4)
+- Pertanyaan: Bagaimana menegakkan batas durasi peminjaman ruang (`Varian.aktif().batasDurasiJam`, yaitu 4 jam untuk NIM berakhiran 5) dan kebijakan persetujuan sesuai jenis aset?
+- Keputusan:
+  1. Untuk `JenisAset.RUANG`, `PeminjamanService.ajukan` membandingkan `Duration.between(mulai, selesai)` dengan `Duration.ofHours(Varian.aktif().batasDurasiJam)`. Durasi tepat 4 jam diizinkan, sedangkan lebih dari 4 jam (misalnya 4 jam 1 menit) ditolak dengan `IllegalArgumentException` (HTTP `400`).
+  2. Pada `POST /api/peminjaman/{id}/setujui`, field opsional `peranPenyetuju` divalidasi berdasarkan jenis aset: `RUANG` dan `LAPTOP` dapat disetujui oleh `PETUGAS` atau `ADMIN`; `ALAT_LAB` wajib disetujui oleh `KEPALA_LAB` atau `ADMIN` (bila body kosong, peran default adalah `PETUGAS`). Peran yang tidak berwenang melempar `PersetujuanDitolakException` (HTTP `403`).
+- Alasan: Memenuhi kebutuhan fungsional FR-3 dan FR-4 sekaligus memanfaatkan parameter varian NIM secara nyata dan menjaga akses persetujuan `ALAT_LAB` lebih ketat karena memiliki atribut `tingkatRisiko`.
+- Dampak ke kode: `PeminjamanService` (`validasiBatasDurasiRuang`, `validasiPeranPenyetuju`), `SetujuiPeminjamanRequest`, `PersetujuanDitolakException`, dan `GlobalExceptionHandler`.
+- Tes yang membuktikan: `Minggu14PeminjamanApiTest.durasiRuangMelebihiBatasDitolak400`, `Minggu14PeminjamanApiTest.alatLabHanyaBisaDisetujuiKepalaLabAtauAdmin`.
+
+## A-15: strategi denda saat pengembalian dan pembaruan status aset (FR-5 & FR-6)
+- Pertanyaan: Bagaimana alur status peminjaman dan aset saat serah terima (`pinjam`) dan pengembalian (`kembalikan`)?
+- Keputusan:
+  1. Saat `pinjam`: bila aset berstatus `RUSAK` atau berkondisi `RUSAK_BERAT`, pengajuan `DISETUJUI` otomatis diubah menjadi `DIBATALKAN` dan disimpan sebelum mengembalikan HTTP `409` (konsisten dengan **A-05**). Bila aset sedang `DIPINJAM` oleh pihak lain, pengajuan tidak dibatalkan dan hanya ditolak dengan HTTP `409`. Jika tersedia, status peminjaman menjadi `DIPINJAM` dan status aset menjadi `DIPINJAM`.
+  2. Saat `kembalikan`: keterlambatan dihitung dengan `Duration.between(selesai, waktuKembali).toDays()` (pembulatan ke bawah per 24 jam penuh, sesuai **A-02**). Bila `hariTerlambat > 0`, status berpindah `DIPINJAM -> TERLAMBAT -> DIKEMBALIKAN`. Denda dihitung melalui `LayananDenda` dengan pilihan strategi `FLAT` (default, `DendaFlat`) atau `PROGRESIF` (`DendaProgresif`). Kondisi aset diperbarui ke `kondisiKembali`; jika `RUSAK_BERAT` status aset menjadi `RUSAK`, selain itu kembali `TERSEDIA`.
+- Alasan: Menjaga konsistensi mesin status `Peminjaman.TRANSISI_SAH`, menegakkan pola Strategy (`LayananDenda`), dan memastikan aset `RUSAK_BERAT` tidak dapat langsung dipinjam kembali.
+- Dampak ke kode: `PeminjamanService.pinjam`, `PeminjamanService.kembalikan`, `KembalikanPeminjamanRequest`.
+- Tes yang membuktikan: `Minggu14PeminjamanApiTest.siklusPeminjamanLengkapDanDendaProgresif`, `Minggu14PeminjamanApiTest.pengembalianRusakBeratMenandaiAsetRusakDanAsetRusakMembatalkanPengajuan`.

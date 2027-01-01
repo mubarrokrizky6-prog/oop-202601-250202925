@@ -5,10 +5,11 @@ import id.ac.upb.asetpinjam.factory.AsetFactory;
 import id.ac.upb.asetpinjam.model.Aset;
 import id.ac.upb.asetpinjam.model.JenisAset;
 import java.util.List;
+import java.util.Locale;
 import org.springframework.stereotype.Service;
 
 /**
- * Minggu 12: logika aplikasi di antara controller dan repository.
+ * Minggu 12-14: logika aplikasi di antara controller dan repository.
  * Gunakan AsetFactory dari modul core untuk membuat objek aset (jangan membuat sendiri per jenis di sini).
  */
 @Service
@@ -52,6 +53,47 @@ public class AsetService {
         return repository.semua().stream()
                 .map(AsetResponse::dari)
                 .toList();
+    }
+
+    /** FR-1: cari aset berdasarkan kata kunci (kode/nama) dan/atau jenis aset. */
+    public List<AsetResponse> cariDenganFilter(String kata, JenisAset jenis) {
+        String kataKunci = (kata == null || kata.isBlank()) ? null : kata.trim().toLowerCase(Locale.ROOT);
+        return repository.semua().stream()
+                .filter(aset -> jenis == null || aset.getJenis() == jenis)
+                .filter(aset -> kataKunci == null
+                        || aset.getKode().toLowerCase(Locale.ROOT).contains(kataKunci)
+                        || aset.getNama().toLowerCase(Locale.ROOT).contains(kataKunci))
+                .map(AsetResponse::dari)
+                .toList();
+    }
+
+    /** FR-1: perbarui nama, status, dan/atau kondisi aset yang sudah ada. */
+    public AsetResponse perbarui(String kode, AsetUpdateRequest permintaan) {
+        if (permintaan == null) {
+            throw new IllegalArgumentException("Permintaan pembaruan aset tidak boleh null");
+        }
+        Aset aset = repository.cariByKode(kode)
+                .orElseThrow(() -> new AsetTidakDitemukanException(kode));
+        if (permintaan.nama() != null) {
+            aset.setNama(permintaan.nama());
+        }
+        if (permintaan.status() != null) {
+            aset.setStatus(permintaan.status());
+        }
+        if (permintaan.kondisi() != null) {
+            aset.setKondisi(permintaan.kondisi());
+        }
+        simpanPerubahan(aset);
+        return AsetResponse.dari(aset);
+    }
+
+    /** Memperbarui entitas aset ke penyimpanan aktif (JDBC update atau in-memory put). */
+    public void simpanPerubahan(Aset aset) {
+        if (repository instanceof AsetPerbarui pembaru) {
+            pembaru.perbarui(aset);
+        } else {
+            repository.simpan(aset);
+        }
     }
 
     public Halaman<AsetResponse> semuaHalaman(int halaman, int ukuran) {

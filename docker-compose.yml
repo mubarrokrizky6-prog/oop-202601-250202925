@@ -1,5 +1,5 @@
-# Database lokal untuk minggu 11 dan seterusnya.
-# Jalankan: docker compose up -d   (membaca nilai dari file .env)
+# Integrasi lengkap Minggu 14: menjalankan PostgreSQL 16 (db) dan Spring Boot API (api).
+# Jalankan dari nol: docker compose up --build   (membaca nilai dari file .env)
 services:
   db:
     image: postgres:16
@@ -10,5 +10,27 @@ services:
     ports:
       - "5432:5432"
     volumes:
+      - pgdata:/var/lib/postgresql/data
       - ./sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       - ./sql/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-asetpinjam} -d asetpinjam"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: jdbc
+      DB_URL: jdbc:postgresql://db:5432/asetpinjam
+      DB_USER: ${DB_USER:-asetpinjam}
+      DB_PASSWORD: ${DB_PASSWORD:?isi DB_PASSWORD di file .env}
+    ports:
+      - "8080:8080"
+
+volumes:
+  pgdata:

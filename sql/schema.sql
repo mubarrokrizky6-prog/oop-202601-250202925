@@ -18,11 +18,16 @@ CREATE TABLE IF NOT EXISTS peminjam (
 );
 
 CREATE TABLE IF NOT EXISTS peminjaman (
-    id           VARCHAR(40) PRIMARY KEY,
-    peminjam_id  VARCHAR(30) NOT NULL REFERENCES peminjam (id),
-    aset_kode    VARCHAR(30) NOT NULL REFERENCES aset (kode),
-    mulai        TIMESTAMP   NOT NULL,
-    selesai      TIMESTAMP   NOT NULL,
-    status       VARCHAR(20) NOT NULL DEFAULT 'DIAJUKAN',
+    id               VARCHAR(40) PRIMARY KEY,
+    peminjam_id      VARCHAR(30) NOT NULL REFERENCES peminjam (id),
+    aset_kode        VARCHAR(30) NOT NULL REFERENCES aset (kode),
+    mulai            TIMESTAMP   NOT NULL,
+    selesai          TIMESTAMP   NOT NULL,
+    status           VARCHAR(20) NOT NULL DEFAULT 'DIAJUKAN',
+    waktu_kembali    TIMESTAMP,
+    hari_terlambat   INTEGER     NOT NULL DEFAULT 0,
+    denda            BIGINT      NOT NULL DEFAULT 0,
+    kondisi_kembali  VARCHAR(20),
+    skema_denda      VARCHAR(20),
     CHECK (selesai > mulai)
 );
